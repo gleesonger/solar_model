@@ -96,6 +96,8 @@ docker exec solar-model printenv SOLAR_MODEL_GIT_COMMIT
 
 The variable will be absent in older images until they are rebuilt with the updated Dockerfile.
 
+For the full development-to-production sequence, follow [AGENTS.md](../../AGENTS.md#development-and-production-cycle). Review changes in the [isolated dev preview](isolated-development.md#live-data-development-preview) first and publish only when the user approves promotion. After pushing and rebuilding, compare the running `SOLAR_MODEL_GIT_COMMIT` with the intended pushed revision, inspect `docker logs --tail 30 solar-model` for startup failures, and check the dashboard's production HTTP response. A successful image build alone does not verify deployment. The rebuild script attaches Compose in the foreground; keep it running independently of a short-lived command session so ending that session does not stop the attached service. Production keeps its existing `/config` mount; do not replace it with dev data or settings.
+
 ## Maintenance commands and effects
 
 Use a verified backup and preferably stop persisted collection before bulk rewrites. `open_database()` itself may migrate/backfill, even in a forecast-rebuild dry run.

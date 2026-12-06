@@ -6,6 +6,8 @@ Run from the repository root with dependencies installed as in [development and 
 
 Develop and review in the checkout before publishing to `master`. Keep a private working set in ignored `config/dev/`: copy the live `config.yaml` and create `solar.db` using SQLite's backup API against a read-only source connection. Do not copy a live SQLite file directly while writers are active. Never open production with the application's migrating `open_database()` during development.
 
+Check the copied `database.path` before launch: it must resolve to the development copy. A relative `solar.db` resolves under the preview's `/config` working directory; an absolute production path must be changed in the ignored dev config. Verify the separate data mount and preview port before starting the process.
+
 Refresh when the development working set is absent or stale. Record when it was copied and assess whether newer history is needed for the task; do not refresh on every restart. Preserve recently copied data and local config/database edits. Before replacing an existing working set, stop its preview and get the user's direction if replacement would discard local work. Keep live settings, databases, and refresh notes out of commits.
 
 Verified preview setup on 2026-12-06:
@@ -18,7 +20,7 @@ Verified preview setup on 2026-12-06:
 
 This dashboard-only preview reads copied history and saved plans and performs live Modbus display polling. It does not start the persisted collector or scheduled planner, so copied history and saved-plan freshness will age. Private plan demonstrations and configuration saves operate on development storage. Do not use Control actions to test live service restarts. Stop the preview with `ssh ger@media-server 'docker stop solar-model-dev'`; restart it with `ssh ger@media-server 'docker start solar-model-dev'`. Never restart production to refresh a preview.
 
-Verify an HTTP response and inspect preview logs, then give the user the URL for visual review. HTTP readiness alone does not establish browser rendering. Keep edits local until the user approves the result. After approval, run the relevant targeted checks, commit and push source/documentation to GitHub `master`, then run `~/media-server/rebuild_solar_model.sh` on the host as described in the [deployment runbook](runbook.md#build-identity-and-media-server-deployment). Production retains its own database/configuration; do not promote the development working set.
+Run relevant targeted checks, verify an HTTP response and inspect preview logs, then give the user the URL for visual review. HTTP readiness alone does not establish browser rendering. Iterate locally until the user approves promotion to production; a request to change or review dev alone does not authorize publishing. Confirm checks pass, review the intended diff, commit and push source/documentation to GitHub `master`, then run `~/media-server/rebuild_solar_model.sh` on the host as described in the [deployment runbook](runbook.md#build-identity-and-media-server-deployment). Verify the running revision, startup logs and production HTTP response. Production retains its own database/configuration; do not promote the development working set.
 
 ## Server/data checks without hardware
 

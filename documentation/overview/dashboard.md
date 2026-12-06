@@ -26,6 +26,8 @@ Scheduled planning is owned by the independent `runtime.planner` process. The da
 
 ## Updates and state
 
+- Past 12 months has matching right-aligned **< Prev** / **Next >** controls, moving by twelve calendar months. Historical windows include complete ending months and display their month range; returning to the current window includes the current partial month and resumes shared refreshes. Weekly and yearly selections are independent. Total covers the selected twelve months; Lifetime covers available history through the selected end date.
+- Recent's Past 7 days heading has lightly bordered **< Prev** / **Next >** buttons aligned with the table's right edge. The heading shares their row and can wrap without moving the buttons. Each click moves the inclusive seven-day window by seven configured-local calendar days and reloads its rows and Total. Older windows show their date range and remain selected during shared refreshes. Next is disabled at the current window; returning to it restores normal shared updates. Navigation is per browser, shows a loading spinner, and retains the previous table on failure.
 - [DashboardSnapshotStore](../../solar_model/dashboard/snapshot.py) refreshes shared Recent data and device information in worker threads while browsers are connected, once per full interval after work completes. With no subscribers it waits without polling; the first connection loads data, and stale cached data refreshes on reconnect.
 - Refresh failure retains the last successful snapshot. Successful refresh increments version and publishes to browser subscribers.
 - Per-browser `DashboardState`/`DashboardElements` hold controls and element references. Snapshot application updates existing tables/labels; it does not rebuild tabs.

@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from solar_model.dashboard import formatting
 
-from typing import Any
+from typing import Any, Literal
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from nicegui import ui
+from nicegui import run, ui
 from nicegui.elements.table import Table
 
 from solar_model.logging_setup import LOGGER
@@ -19,6 +20,96 @@ from solar_model.storage.queries.types import LivePowerData, SUMMARY_LATEST_KEYS
 from solar_model.dashboard.snapshot import RecentData, load_recent_data
 from solar_model.dashboard.components.tables import mark_final_total_row
 from solar_model.dashboard.components.warnings import DashboardWarnings, notify_error
+
+class EnergySummaryNavigator:
+    """Own one browser's summary window, controls and background loading."""
+
+    def __init__(self, config: Config, period: Literal["daily", "monthly"]) -> None:
+        self.config = config
+        self.period = period
+        self.timezone = ZoneInfo(config.timezone)
+        self.title = "Past 7 days (kWh)" if period == "daily" else "Past 12 months (kWh)"
+        self.navigation_label = "week" if period == "daily" else "12 months"
+        self.end: date | None = None
+        self.loading = False
+        self.table: Table | None = None
+        self.label: ui.label | None = None
+        self.previous: ui.button | None = None
+        self.next: ui.button | None = None
+        self.spinner: ui.spinner | None = None
+
+    def render(self, dataframe: pd.DataFrame) -> Table:
+        with ui.column().classes("w-fit max-w-full items-stretch gap-2 mt-4"):
+            with ui.row().classes("w-full items-center gap-2 flex-nowrap"):
+                self.label = ui.label(self.title).classes("text-base font-semibold flex-1 min-w-0")
+                with ui.row().classes("items-center gap-1 flex-nowrap shrink-0"):
+                    self.spinner = ui.spinner(size="sm")
+                    self.previous = self._button("< Prev", "Previous", -1)
+                    self.next = self._button("Next >", "Next", 1)
+            self._update_controls()
+            self.table = render_energy_summary_table(dataframe, None, "Date" if self.period == "daily" else "Month")
+        return self.table
+
+    def _button(self, text: str, action: str, direction: int) -> ui.button:
+        description = f"{action} {self.navigation_label}"
+        return ui.button(text, on_click=lambda: self.shift(direction)).props(
+            f'flat dense no-caps aria-label="{description}"'
+        ).style("border: 1px solid #cbd5e1; padding: 2px 8px").tooltip(description)
+
+    def apply_shared(self, dataframe: pd.DataFrame) -> None:
+        if self.table is not None and self.end is None and not self.loading:
+            self.table.rows = formatting.energy_summary_rows(dataframe)
+
+    def shifted_end(self, direction: int, today: date) -> date:
+        if self.period == "daily":
+            return min(today, (self.end or today) + timedelta(days=7 * direction))
+        month = data.shift_date_by_months((self.end or today).replace(day=1), 12 * direction)
+        return today if month >= today.replace(day=1) else data.shift_date_by_months(month, 1) - timedelta(days=1)
+
+    def _title(self) -> str:
+        if self.end is None:
+            return self.title
+        if self.period == "daily":
+            return f"{self.end - timedelta(days=6):%d %b %Y} – {self.end:%d %b %Y} (kWh)"
+        start = data.shift_date_by_months(self.end.replace(day=1), -11)
+        return f"{start:%b %Y} – {self.end:%b %Y} (kWh)"
+
+    def _update_controls(self) -> None:
+        if self.label is not None:
+            self.label.set_text(self._title())
+        if self.previous is not None:
+            self.previous.set_enabled(not self.loading)
+        if self.next is not None:
+            self.next.set_enabled(not self.loading and self.end is not None)
+        if self.spinner is not None:
+            self.spinner.set_visibility(self.loading)
+
+    async def shift(self, direction: int) -> None:
+        if self.loading or self.table is None:
+            return
+        today = datetime.now(self.timezone).date()
+        end = self.shifted_end(direction, today)
+        self.loading = True
+        self._update_controls()
+        loader = data.load_recent_daily_energy if self.period == "daily" else data.load_recent_monthly_energy
+        try:
+            dataframe = await run.io_bound(
+                loader,
+                self.config.database.path,
+                self.config.timezone,
+                end,
+                7 if self.period == "daily" else 12,
+                self.config.forecast.solar.arrays,
+            )
+            self.table.rows = formatting.energy_summary_rows(dataframe)
+            self.end = end if end < today else None
+        except Exception as error:
+            LOGGER.exception("Dashboard %s navigation failed", self.navigation_label)
+            notify_error(f"Unable to load {self.navigation_label}: {error}")
+        finally:
+            self.loading = False
+            self._update_controls()
+
 
 class RecentTab:
     def __init__(
@@ -45,6 +136,8 @@ class RecentTab:
         }
         self._today_values: dict[str, float | None] = {}
         self._previous_live_for_today: LivePowerData | None = None
+        self.daily_summary = EnergySummaryNavigator(config, "daily")
+        self.monthly_summary = EnergySummaryNavigator(config, "monthly")
 
     def render_recent_tab(self, loaded_data: RecentData) -> None:
         try:
@@ -85,12 +178,8 @@ class RecentTab:
             "live-update-message text-xs text-slate-400"
         )
 
-        self.elements.recent_daily_table = render_energy_summary_table(
-            recent_daily, "Past 7 days (kWh)", "Date"
-        )
-        self.elements.recent_monthly_table = render_energy_summary_table(
-            recent_monthly, "Past 12 months (kWh)", "Month"
-        )
+        self.elements.recent_daily_table = self.daily_summary.render(recent_daily)
+        self.elements.recent_monthly_table = self.monthly_summary.render(recent_monthly)
         self.elements.live_timestamp = live_power.collected_at_utc
 
     def refresh_recent_tab(self) -> None:
@@ -110,10 +199,8 @@ class RecentTab:
             self._update_live_table_rows(live_power)
         if self.elements.battery_status_label is not None:
             self.elements.battery_status_label.set_text(self._battery_status_text(live_power))
-        if self.elements.recent_daily_table is not None:
-            self.elements.recent_daily_table.rows = formatting.energy_summary_rows(recent_daily)
-        if self.elements.recent_monthly_table is not None:
-            self.elements.recent_monthly_table.rows = formatting.energy_summary_rows(recent_monthly)
+        self.daily_summary.apply_shared(recent_daily)
+        self.monthly_summary.apply_shared(recent_monthly)
         self.warnings.update_live(live_power.collected_at_utc)
         self.elements.live_timestamp = live_power.collected_at_utc
 
@@ -247,8 +334,9 @@ def render_live_today_table(
     return table
 
 
-def render_energy_summary_table(dataframe: pd.DataFrame, title: str, period_label: str) -> Table:
-    ui.label(title).classes("text-base font-semibold mt-4")
+def render_energy_summary_table(dataframe: pd.DataFrame, title: str | None, period_label: str) -> Table:
+    if title is not None:
+        ui.label(title).classes("text-base font-semibold mt-4")
     columns = [
         {"name": "period", "label": period_label, "field": "period", "align": "left"},
         {"name": "solar_actual", "label": "Solar Actual", "field": "solar_actual", "align": "right"},

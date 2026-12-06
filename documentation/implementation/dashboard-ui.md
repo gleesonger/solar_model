@@ -128,6 +128,10 @@ These values are in-memory allocations and never write to SQLite. Polling pauses
 
 ## 5. Recent tuple to formatted table rows
 
+`RecentTab` owns two `EnergySummaryNavigator` instances, one daily and one monthly. The shared class renders the table-width header, bordered buttons and spinner, loads rows through `run.io_bound`, and preserves per-browser selection and failure recovery. Its `end` is `None` when following shared snapshots; `apply_shared()` skips a table while loading or showing a historical window. Each instance navigates independently, disabling controls during loads and Next at the current window.
+
+`shifted_end()` keeps the distinct calendar rules explicit: daily navigation moves seven local calendar days; monthly navigation moves twelve calendar months and uses the final day of a historical ending month, or today when returning to the current window. The existing `load_recent_daily_energy()` and `load_recent_monthly_energy()` adapters preserve forecast semantics and totals. Monthly Lifetime covers history through the selected end date. Live/Today updates remain independent.
+
 `RecentTab` builds `_summary_latest_keys` from standard rows plus orientation labels such as `" - East" -> "pv1"`. `data.summary_rows(day,latest,mapping)` creates:
 
 ```python

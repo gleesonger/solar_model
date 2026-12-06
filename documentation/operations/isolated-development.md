@@ -2,6 +2,24 @@
 
 Run from the repository root with dependencies installed as in [development and testing](development-and-testing.md). Ordinary launchers use the configured database/hardware; there is no built-in `--demo` mode.
 
+## Live-data development preview
+
+Develop and review in the checkout before publishing to `master`. Keep a private working set in ignored `config/dev/`: copy the live `config.yaml` and create `solar.db` using SQLite's backup API against a read-only source connection. Do not copy a live SQLite file directly while writers are active. Never open production with the application's migrating `open_database()` during development.
+
+Refresh when the development working set is absent or stale. Record when it was copied and assess whether newer history is needed for the task; do not refresh on every restart. Preserve recently copied data and local config/database edits. Before replacing an existing working set, stop its preview and get the user's direction if replacement would discard local work. Keep live settings, databases, and refresh notes out of commits.
+
+Verified preview setup on 2026-12-06:
+
+- Checkout: `/workspace/solar_model/solar_model` inside CloudCLI, backed by `/home/ger/media-server/config/cloudcli/workspace/solar_model/solar_model` on `ger@media-server`.
+- Live source: `/home/ger/media-server/config/solar-model/{config.yaml,solar.db}`. The first development copy was made on 2026-12-06; SQLite `quick_check` returned `ok`.
+- Separate container: `solar-model-dev`, with the checkout mounted read-only at `/app`, `config/dev` mounted writable at `/config`, and `PYTHONPATH=/app`. Use the existing production image's Python 3.12/dependencies, with its entrypoint overridden to `python -m solar_model.dashboard.app`. Pin the resolved image ID; disable Watchtower for this preview. Dependency changes require a separate development image build.
+- Bind host LAN address `192.168.2.150:8091` to container port `8090`, matching the copied YAML. Preview URL: `http://192.168.2.150:8091/`. Production stays on port `8090`.
+- Set `NUMBA_CACHE_DIR=/config/.numba-cache` and `SOLAR_MODEL_GIT_COMMIT=dev`. The source mount supplies current edits; restart only `solar-model-dev` after Python changes because automatic reload is disabled.
+
+This dashboard-only preview reads copied history and saved plans and performs live Modbus display polling. It does not start the persisted collector or scheduled planner, so copied history and saved-plan freshness will age. Private plan demonstrations and configuration saves operate on development storage. Do not use Control actions to test live service restarts. Stop the preview with `ssh ger@media-server 'docker stop solar-model-dev'`; restart it with `ssh ger@media-server 'docker start solar-model-dev'`. Never restart production to refresh a preview.
+
+Verify an HTTP response and inspect preview logs, then give the user the URL for visual review. HTTP readiness alone does not establish browser rendering. Keep edits local until the user approves the result. After approval, run the relevant targeted checks, commit and push source/documentation to GitHub `master`, then run `~/media-server/rebuild_solar_model.sh` on the host as described in the [deployment runbook](runbook.md#build-identity-and-media-server-deployment). Production retains its own database/configuration; do not promote the development working set.
+
 ## Server/data checks without hardware
 
 ```powershell
